@@ -231,7 +231,7 @@ risk than anything in the email body.
 
 ## 8. Sheet contract
 
-Columns A–Q, header row required, exact order:
+Columns A–R, header row required, exact order:
 
 | Col | Field | Filled by |
 |---|---|---|
@@ -253,8 +253,15 @@ Columns A–Q, header row required, exact order:
 | O | followup_3_draft_id | Dashboard button "Final follow-up" — dedup key |
 | P | email_verified | Dashboard verification buttons (section 13) — JSON of per-address results from ZeroBounce / Hunter / Clay |
 | Q | ab_variant | Pipeline (VERIFIED) — `""` / `A` / `B`, an optional A/B test's assignment (section 14) |
+| R | lead_id | Pipeline — a permanent id given to every lead on the first run (or by `/add-lead`). Don't edit it. It is how a run finds a lead's row again if you sort the Sheet or delete a row while it is running |
 
-If you connected your Sheet before these columns existed, add the header `mx_status` to K1 yourself — the pipeline writes to K regardless, but the column won't have a label until you add it. Headers L1:Q1 are filled in automatically the next pipeline run, if empty.
+If you connected your Sheet before these columns existed, add the header `mx_status` to K1 yourself — the pipeline writes to K regardless, but the column won't have a label until you add it. Headers L1:R1 are filled in automatically the next pipeline run, if empty, and every existing row gets its `lead_id` on that same run.
+
+Three safeguards run on every pass:
+
+- **No duplicates.** If two rows are the same company (same website, ignoring `www.`, `https://` and a trailing `/`) or share the same TO address, only one goes on: the one further along, or the higher one if they are level. The other shows `duplicate of row N` in `last_error` until you delete one of them. A company that already has a draft is never drafted again.
+- **No drafts to addresses that were checked and failed.** If ZeroBounce, Hunter or Clay marked every address on a lead undeliverable, the lead stops and says so; put a working address in column D. If only some are bad, the draft goes to a good one as before. "Risky" never blocks.
+- **Sorting is safe.** You can sort the Sheet or delete rows while a run is in progress; results are saved to the lead's own row, found by `lead_id`. If its row was deleted, nothing is saved for it.
 
 ### Follow-ups
 
@@ -712,7 +719,7 @@ the Client ID and Client secret at the end of Step 7.
 1. Open `$APP/connect` → **Connect Gmail** → choose the business account → approve the three permissions.
    The page then shows **Connected as `<address>`**.
 2. Create a blank Google Sheet in the business account (`sheets.new`), copy its URL, paste it under
-   **Google Sheet** → **Save & Validate**. The header row (columns A–Q, section 8) is written automatically.
+   **Google Sheet** → **Save & Validate**. The header row (columns A–R, section 8) is written automatically.
 3. *Verify:* `$APP/api/health` → `fully_connected: true`.
 
 **Phase 7 — Templates and a test lead (person; agent can navigate).**

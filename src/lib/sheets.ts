@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import { google, sheets_v4 } from "googleapis";
 import { OAuth2Client } from "google-auth-library";
 
@@ -23,6 +24,7 @@ export type LeadRow = {
   followup3DraftId: string;
   emailVerified: string; // JSON of per-address results from ZeroBounce/Hunter/Clay — see verification-store.ts
   abVariant: string; // "" (not yet drafted) | "A" | "B" — see templates.ts; set once, at the first draft, then reused
+  leadId: string; // permanent id of this lead (column R); rows move when the Sheet is sorted, this does not
 };
 
 const HEADER = [
@@ -43,13 +45,14 @@ const HEADER = [
   "followup_3_draft_id",
   "email_verified",
   "ab_variant",
+  "lead_id",
 ];
 
 // Ranges omit a sheet name on purpose: the Sheets Values API defaults to the
 // first visible tab when none is given, so this works regardless of what the
 // user names their tab.
-const DATA_RANGE = "A2:Q";
-const FULL_RANGE = "A1:Q";
+const DATA_RANGE = "A2:R";
+const FULL_RANGE = "A1:R";
 
 export function extractSheetId(url: string): string {
   const match = url.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
@@ -87,13 +90,13 @@ export async function validateSheetAccess(auth: OAuth2Client, sheetId: string): 
   await api.spreadsheets.values.get({ spreadsheetId: sheetId, range: "A1" });
 }
 
-// Sheets connected before the newer columns existed have no labels for L:Q. Fill in
+// Sheets connected before the newer columns existed have no labels for L:R. Fill in
 // only the labels that are empty — nothing that already has text is touched.
 export async function ensureHeaders(auth: OAuth2Client, sheetId: string): Promise<void> {
   const api = client(auth);
-  const res = await api.spreadsheets.values.get({ spreadsheetId: sheetId, range: "L1:Q1" });
+  const res = await api.spreadsheets.values.get({ spreadsheetId: sheetId, range: "L1:R1" });
   const existing = res.data.values?.[0] ?? [];
-  const columns = ["L", "M", "N", "O", "P", "Q"];
+  const columns = ["L", "M", "N", "O", "P", "Q", "R"];
   const data = columns
     .map((col, i) => ({ range: `${col}1`, values: [[HEADER[11 + i]]], missing: !String(existing[i] ?? "").trim() }))
     .filter((d) => d.missing)
@@ -140,6 +143,7 @@ export async function readLeadRows(auth: OAuth2Client, sheetId: string): Promise
       followup3DraftId: row[14] ?? "",
       emailVerified: row[15] ?? "",
       abVariant: row[16] ?? "",
+      leadId: row[17] ?? "",
     }))
     .filter((r) => r.source || r.websiteUrl || r.companyName); // skip fully blank trailing rows
 }
@@ -156,7 +160,7 @@ export async function appendLeadRow(
     valueInputOption: "RAW",
     insertDataOption: "INSERT_ROWS",
     requestBody: {
-      values: [[data.source, "", data.websiteUrl, "", "", "", "", "SOURCED", "", "", "", "", "", "", "", "", ""]],
+      values: [[data.source, "", data.websiteUrl, "", "", "", "", "SOURCED", "", "", "", "", "", "", "", "", "", newLeadId()]],
     },
   });
 }
@@ -187,6 +191,7 @@ export async function updateLeadRow(
     followup3DraftId: "O",
     emailVerified: "P",
     abVariant: "Q",
+    leadId: "R",
   };
 
   const data: sheets_v4.Schema$ValueRange[] = Object.entries(updates)
@@ -205,4 +210,40 @@ export async function updateLeadRow(
       data,
     },
   });
+}
+
+export function newLeadId(): string {
+  return randomUUID().replace(/-/g, "").slice(0, 12);
+}
+
+// Rows with no id, plus every repeat of an id already used above them (a copied row carries
+// its id along) — each of these needs a fresh one. Pure.
+export function rowsNeedingId(leads: Pick<LeadRow, "rowNumber" | "leadId">[]): number[] {
+  const seen = new Set<string>();
+  const out: number[] = [];
+  for (const l of leads) {
+    const id = (l.leadId ?? "").trim();
+    if (!id || seen.has(id)) out.push(l.rowNumber);
+    else seen.add(id);
+  }
+  return out;
+}
+
+export async function assignLeadIds(auth: OAuth2Client, sheetId: string, rowNumbers: number[]): Promise<void> {
+  if (rowNumbers.length === 0) return;
+  await client(auth).spreadsheets.values.batchUpdate({
+    spreadsheetId: sheetId,
+    requestBody: {
+      valueInputOption: "RAW",
+      data: rowNumbers.map((n) => ({ range: `R${n}`, values: [[newLeadId()]] })),
+    },
+  });
+}
+
+// Where a lead is now: its row number can change while a run is in progress (sorting, a
+// deleted row above it), so every write looks the row up by id first. null = row is gone.
+export async function findRowByLeadId(auth: OAuth2Client, sheetId: string, leadId: string): Promise<number | null> {
+  const res = await client(auth).spreadsheets.values.get({ spreadsheetId: sheetId, range: "R2:R" });
+  const index = (res.data.values ?? []).findIndex((cell) => String(cell?.[0] ?? "").trim() === leadId);
+  return index === -1 ? null : index + 2;
 }

@@ -2,8 +2,9 @@ import { randomUUID } from "crypto";
 import { query } from "./db";
 import { acquireLock, releaseLock } from "./lock";
 import { getAccountRow, getAuthorizedClient } from "./google-oauth";
-import { ensureHeaders, readLeadRows, updateLeadRow, type LeadRow } from "./sheets";
+import { assignLeadIds, ensureHeaders, findRowByLeadId, readLeadRows, rowsNeedingId, updateLeadRow, type LeadRow } from "./sheets";
 import { advanceLead, type StageResult } from "./pipeline";
+import { findDuplicateOf } from "./duplicates";
 import { errorMessage } from "./error";
 
 const LEADS_PER_TICK = 10;
@@ -57,7 +58,26 @@ export async function runPipelineTick(): Promise<TickSummary> {
     const auth = await getAuthorizedClient();
     // Label any newer columns an older Sheet is missing. Cosmetic, so a failure never stops the run.
     await ensureHeaders(auth, account.sheet_id).catch(() => {});
-    const leads = await readLeadRows(auth, account.sheet_id);
+    let leads = await readLeadRows(auth, account.sheet_id);
+
+    // Every lead carries a permanent id (column R). A row's number changes when the Sheet is
+    // sorted or a row above it is deleted, so each write below finds its row by id first.
+    const needId = rowsNeedingId(leads);
+    if (needId.length > 0) {
+      await assignLeadIds(auth, account.sheet_id, needId);
+      leads = await readLeadRows(auth, account.sheet_id);
+    }
+
+    const sheetId = account.sheet_id;
+    async function save(lead: LeadRow, changes: StageResult["updates"]): Promise<void> {
+      const row = lead.leadId.trim() ? await findRowByLeadId(auth, sheetId, lead.leadId.trim()) : lead.rowNumber;
+      if (row === null) {
+        errors.push(`Row ${lead.rowNumber} (${lead.companyName || lead.websiteUrl}): row was removed during the run, nothing saved`);
+        return;
+      }
+      await updateLeadRow(auth, sheetId, row, changes);
+    }
+
     const pending = leads
       .filter((l) => l.stage.trim().toUpperCase() !== "DRAFTED")
       .sort((a, b) => Number(hasError(a)) - Number(hasError(b)));
@@ -68,11 +88,12 @@ export async function runPipelineTick(): Promise<TickSummary> {
     for (const lead of pending) {
       if (slotsUsed >= LEADS_PER_TICK || Date.now() - startedAt >= START_NEW_LEADS_FOR_MS) break;
       try {
-        const result = await advanceLead(auth, lead);
+        const duplicate = findDuplicateOf(lead, leads);
+        const result = duplicate ? { rowNumber: lead.rowNumber, updates: { lastError: duplicate } } : await advanceLead(auth, lead);
         const changes = changedFields(lead, result.updates);
         if (Object.keys(changes).length > 0) {
           slotsUsed += 1;
-          await updateLeadRow(auth, account.sheet_id, lead.rowNumber, changes);
+          await save(lead, changes);
         }
         leadsProcessed += 1;
         if (result.updates.lastError) {
@@ -84,7 +105,7 @@ export async function runPipelineTick(): Promise<TickSummary> {
         if (msg === lead.lastError) continue;
         slotsUsed += 1;
         try {
-          await updateLeadRow(auth, account.sheet_id, lead.rowNumber, { lastError: msg });
+          await save(lead, { lastError: msg });
         } catch {
           // best-effort; don't let a write failure mask the original error
         }

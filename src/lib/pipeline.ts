@@ -6,6 +6,7 @@ import { checkSpamSignals } from "./spam-check";
 import { createDraft, updateDraft, getDraft } from "./gmail";
 import { errorMessage } from "./error";
 import { leadRecipients } from "./lead-recipients";
+import { leadEmails, normalizeEmail, undeliverableSet } from "./verification-store";
 
 export type StageResult = {
   rowNumber: number;
@@ -26,6 +27,23 @@ function withCarriedWarning(lead: LeadRow, newMessage: string): string {
   const carried = lead.lastError.trim().startsWith(DOMAIN_WARNING_PREFIX) ? lead.lastError.trim() : "";
   if (newMessage && carried) return `${newMessage}; ${carried}`;
   return newMessage || carried;
+}
+
+// True when the lead has addresses and ZeroBounce/Hunter/Clay marked every one of them
+// undeliverable. (If only some are, the drafting step already uses a good one instead.)
+function everyAddressUndeliverable(lead: LeadRow): string | null {
+  const addresses = leadEmails(lead);
+  const bad = undeliverableSet(lead.emailVerified);
+  return addresses.length > 0 && addresses.every((e) => bad.has(normalizeEmail(e))) ? addresses.join(", ") : null;
+}
+
+function undeliverableStop(lead: LeadRow): StageResult | null {
+  const addresses = everyAddressUndeliverable(lead);
+  if (!addresses) return null;
+  return {
+    rowNumber: lead.rowNumber,
+    updates: { lastError: withCarriedWarning(lead, `checked and undeliverable: ${addresses} — put a working address in column D`) },
+  };
 }
 
 function companyNameOrFallback(lead: LeadRow, discovered: string | null): string {
@@ -95,6 +113,8 @@ async function advanceSourced(lead: LeadRow): Promise<StageResult> {
 }
 
 async function advanceEnriched(lead: LeadRow): Promise<StageResult> {
+  const stopped = undeliverableStop(lead);
+  if (stopped) return stopped;
   const candidates = [lead.officialEmail, lead.secondaryEmail, lead.anotherEmail].filter((e) => e.trim());
 
   // An address in column D is the TO as it stands, whatever its domain — it is never
@@ -142,6 +162,8 @@ async function advanceEnriched(lead: LeadRow): Promise<StageResult> {
 }
 
 async function advanceVerified(lead: LeadRow): Promise<StageResult> {
+  const stopped = undeliverableStop(lead);
+  if (stopped) return stopped;
   // Decided exactly once per lead, here (its first render), then reused by every later
   // stage and every follow-up via resolveVariant — see the note in templates.ts.
   const alreadyAssigned = lead.abVariant.trim() !== "";
@@ -168,6 +190,8 @@ async function advanceVerified(lead: LeadRow): Promise<StageResult> {
 }
 
 async function advanceOutreach(auth: OAuth2Client, lead: LeadRow): Promise<StageResult> {
+  const stopped = undeliverableStop(lead);
+  if (stopped) return stopped;
   const template = await getActiveTemplate("first_outreach", resolveVariant(lead.abVariant));
   if (!template) {
     return { rowNumber: lead.rowNumber, updates: { lastError: withCarriedWarning(lead, "no active template configured") } };
