@@ -264,6 +264,7 @@ function dedupeUrls(urls: string[]): string[] {
 async function fetchCandidates(
   urls: string[],
   found: string[],
+  enough: () => boolean,
   deadlineExceeded: () => boolean,
   deadlineSignal: AbortSignal,
   rootHost: string
@@ -271,7 +272,7 @@ async function fetchCandidates(
   let next = 0;
   async function worker(): Promise<void> {
     while (next < urls.length) {
-      if (dedupe(found).length >= 3 || deadlineExceeded()) return;
+      if (enough() || deadlineExceeded()) return;
       const url = urls[next++];
       const page = await fetchText(url, deadlineSignal);
       if (page && isSameSite(new URL(page.finalUrl).hostname, rootHost)) {
@@ -372,16 +373,31 @@ export async function discoverEmails(websiteUrlRaw: string): Promise<DiscoveryRe
       found.push(...extractEmailsFromText(homepage.html));
     }
 
+    // The pipeline only keeps the first address (column D), so the company's own
+    // domain goes first: the one in the sheet, then wherever it redirected to,
+    // then gmail, then anything else. Order within each group is unchanged.
+    const sheetHost = new URL(websiteUrl).hostname;
+    const rank = (email: string): number => {
+      const domain = email.split("@")[1];
+      if (isSameSite(domain, sheetHost)) return 0;
+      if (isSameSite(domain, host)) return 1;
+      return KNOWN_WORKSPACE_MX_EXCEPTIONS.includes(domain) ? 2 : 3;
+    };
+    const enough = () => {
+      const emails = dedupe(found);
+      return emails.length >= 3 && emails.some((e) => rank(e) <= 1);
+    };
+
     // Tier 3: try the site's own contact/about links (found in its homepage
     // nav/footer) first, then fall back to guessing common paths for anything
     // still needed. Fetched a few at a time and bounded by the shared deadline
     // above, so one slow or unresponsive site can never stall the whole
     // pipeline tick.
-    if (dedupe(found).length < 3 && !deadlineExceeded()) {
+    if (!enough() && !deadlineExceeded()) {
       const discoveredLinks = homepage ? extractContactLikeLinks(homepage.html, origin, host) : [];
       const guessedPaths = COMMON_PATHS.slice(0, MAX_PATHS_TO_TRY).map((path) => `${origin}${path}`);
       const candidates = dedupeUrls([...discoveredLinks, ...guessedPaths]).filter((u) => u !== (homepage?.finalUrl ?? websiteUrl));
-      await fetchCandidates(candidates, found, deadlineExceeded, deadlineSignal, host);
+      await fetchCandidates(candidates, found, enough, deadlineExceeded, deadlineSignal, host);
     }
 
     // Tier 4: sitemap.xml + JSON-LD structured data — last resort, only if
@@ -406,7 +422,8 @@ export async function discoverEmails(websiteUrlRaw: string): Promise<DiscoveryRe
       }
     }
 
-    return { emails: dedupe(found).slice(0, 3), companyName };
+    const emails = dedupe(found).sort((a, b) => rank(a) - rank(b));
+    return { emails: emails.slice(0, 3), companyName };
   } finally {
     clearTimeout(deadlineTimer);
   }
