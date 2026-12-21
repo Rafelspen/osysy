@@ -13,11 +13,27 @@ import { NextRequest, NextResponse } from "next/server";
 //   - /api/pipeline/tick — called by your scheduler with its own CRON_SECRET header, not
 //     a username/password. Gating it would silently stop every automatic pipeline run.
 //   - /api/oauth/google/callback — Google redirects here itself after you approve access;
-//     it's protected by Google's own one-time authorization code, not this login.
+//     it only accepts a sign-in that this browser started (a one-time "state" cookie set by
+//     /api/oauth/google, which is behind this login), not this login itself.
 //   - /privacy, /terms — kept public because Google's OAuth consent screen and app review
 //     need to open the privacy policy link without hitting a login (README §1.1). Not
 //     linked from your outreach emails, so this isn't about email recipients.
 export const PUBLIC_PATHS = new Set(["/api/pipeline/tick", "/api/oauth/google/callback", "/privacy", "/terms"]);
+
+// A page on another website can make your browser POST here, and a browser that is signed in
+// sends its login along automatically — that is how a stranger's page could change your
+// template or point the app at a different Sheet. Browsers label every request with where it
+// came from (Sec-Fetch-Site, or Origin on older ones), so anything that did not come from
+// this site is refused. Requests with no label at all (your scheduler, curl) are not browsers
+// and are left to their own secret. Reads (GET) are never refused: Google returns you to the
+// callback with a plain cross-site GET.
+export function isCrossSiteWrite(method: string, headers: Headers, ownOrigin: string): boolean {
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") return false;
+  const site = headers.get("sec-fetch-site");
+  if (site) return site !== "same-origin" && site !== "none";
+  const origin = headers.get("origin");
+  return !!origin && origin !== ownOrigin;
+}
 
 // Pure — decodes a "Basic <base64>" Authorization header and checks it against the
 // configured credentials. Split out from middleware() so it's unit-testable without a
@@ -42,6 +58,9 @@ function unauthorized(): NextResponse {
 }
 
 export function middleware(req: NextRequest): NextResponse {
+  if (isCrossSiteWrite(req.method, req.headers, req.nextUrl.origin)) {
+    return new NextResponse("Cross-site request refused.", { status: 403 });
+  }
   if (PUBLIC_PATHS.has(req.nextUrl.pathname)) return NextResponse.next();
 
   const user = process.env.BASIC_AUTH_USER;

@@ -75,9 +75,13 @@ per-person account (it's one shared login, matching the rest of this single-user
 
 Three things stay reachable without it, because the caller isn't a browser that could have logged in:
 `/api/pipeline/tick` (your scheduler, gated by its own `CRON_SECRET` instead), `/api/oauth/google/callback`
-(Google's own redirect, gated by its one-time authorization code), and `/privacy` + `/terms` (kept public because
+(Google's own redirect, gated by a one-time sign-in token your browser got when you clicked Connect Gmail), and `/privacy` + `/terms` (kept public because
 Google's OAuth consent screen and app review need to open the privacy policy link without hitting a login — these
 two pages aren't linked from your outreach emails, so this isn't about email recipients).
+
+Whether or not the login is on, any write (POST) that didn't come from this site's own pages is refused, so
+another website can't use your signed-in browser to change your template or the connected Sheet. Your scheduler
+is unaffected (it isn't a browser).
 
 Local dev is unaffected unless you also set these two variables in `.env.local`.
 

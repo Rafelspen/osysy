@@ -27,9 +27,12 @@ export function createOAuthClient() {
   return new google.auth.OAuth2(clientId, clientSecret, redirectUri);
 }
 
-export function getAuthUrl(): string {
+// `state` is a one-time value the caller also keeps in a cookie; Google hands it back with the
+// sign-in result so the callback can tell the result belongs to a sign-in started by this browser.
+export function getAuthUrl(state: string): string {
   const client = createOAuthClient();
   return client.generateAuthUrl({
+    state,
     access_type: "offline",
     prompt: "consent", // ensures a refresh_token is returned even on re-auth
     scope: GOOGLE_SCOPES,
