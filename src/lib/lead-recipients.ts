@@ -63,7 +63,7 @@ export function emailMatchesWebsite(email: string, websiteUrl: string): boolean 
     return null;
   }
   if (!host) return null;
-  if (domain === host || host.endsWith(domain) || domain.endsWith(host)) return true;
+  if (domain === host || host.endsWith(`.${domain}`) || domain.endsWith(`.${host}`)) return true;
   // Same exception the pipeline makes: a company on Google Workspace may list a Gmail address.
   if (domain === "gmail.com" || domain === "googlemail.com") return true;
   return false;

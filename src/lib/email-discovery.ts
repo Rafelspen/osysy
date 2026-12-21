@@ -141,8 +141,12 @@ function extractEmailsFromMailtoLinks(html: string): string[] {
   let match: RegExpExecArray | null;
   MAILTO_HREF_REGEX.lastIndex = 0;
   while ((match = MAILTO_HREF_REGEX.exec(html)) !== null) {
-    const addr = decodeURIComponent(match[1]).split(",")[0].trim().toLowerCase();
-    if (addr) results.push(addr);
+    try {
+      const addr = decodeURIComponent(match[1]).split(",")[0].trim().toLowerCase();
+      if (addr) results.push(addr);
+    } catch {
+      // a badly encoded link (a stray "%") must not fail the whole search
+    }
   }
   return results;
 }
@@ -316,13 +320,35 @@ function dedupe(emails: string[]): string[] {
 
 const GENERIC_TITLE_SEGMENTS = new Set(["home", "homepage", "welcome", "index", "main"]);
 
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: "&", quot: '"', apos: "'", nbsp: " ", ndash: "–", mdash: "—", middot: "·", rsquo: "’", lsquo: "‘",
+};
+
+// The name goes into the email's subject and body, so page markup has to become
+// plain text: entities decoded, and no angle brackets or line breaks.
+function cleanName(raw: string): string {
+  return raw
+    .replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (entity, code: string) => {
+      if (code[0] !== "#") return NAMED_ENTITIES[code.toLowerCase()] ?? entity;
+      const n = /^#x/i.test(code) ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+      return n <= 0x10ffff ? String.fromCodePoint(n) : entity;
+    })
+    .replace(/[<>]/g, "")
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export function extractCompanyName(html: string, fallbackHost: string): string {
-  const ogSiteName = html.match(/<meta[^>]+property=["']og:site_name["'][^>]+content=["']([^"']+)["']/i);
-  if (ogSiteName) return ogSiteName[1].trim();
+  // The closing quote must match the opening one, or "Sam's" is cut at the apostrophe.
+  const ogSiteName = html.match(/<meta[^>]+property=["']og:site_name["'][^>]+content=(?:"([^"]*)"|'([^']*)')/i);
+  const siteName = cleanName(ogSiteName?.[1] ?? ogSiteName?.[2] ?? "");
+  if (siteName) return siteName;
   const title = html.match(/<title[^>]*>([^<]+)<\/title>/i);
   if (title) {
-    const segments = title[1]
-      .split(/[-|·]/)
+    // A dash separates only with spaces around it, so "Coca-Cola" stays whole.
+    const segments = cleanName(title[1])
+      .split(/\s+[-–—]\s+|[|·]/)
       .map((s) => s.trim())
       .filter(Boolean);
     // Titles like "Home | Acme Inc" put the generic word first — the company
@@ -434,11 +460,15 @@ const KNOWN_WORKSPACE_MX_EXCEPTIONS = ["gmail.com", "googlemail.com"];
 export function isEmailUsableForDomain(email: string, websiteUrlRaw: string): boolean {
   if (!isPlausibleEmail(email)) return false;
   const [, domain] = email.split("@");
-  const host = new URL(normalizeUrl(websiteUrlRaw)).hostname.replace(/^www\./, "");
+  let host = "";
+  try {
+    host = new URL(normalizeUrl(websiteUrlRaw)).hostname.replace(/^www\./, "");
+  } catch {
+    // no usable website: only the gmail exception below can match
+  }
   const emailDomain = domain.replace(/^www\./, "");
 
-  if (emailDomain === host) return true;
-  if (host.endsWith(emailDomain) || emailDomain.endsWith(host)) return true;
+  if (isSameSite(emailDomain, host)) return true;
   // Known exception: companies on Google Workspace sometimes publish a
   // gmail.com contact address rather than one on their own domain.
   if (KNOWN_WORKSPACE_MX_EXCEPTIONS.includes(emailDomain)) return true;

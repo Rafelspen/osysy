@@ -97,12 +97,13 @@ async function advanceSourced(lead: LeadRow): Promise<StageResult> {
 async function advanceEnriched(lead: LeadRow): Promise<StageResult> {
   const candidates = [lead.officialEmail, lead.secondaryEmail, lead.anotherEmail].filter((e) => e.trim());
 
-  // Prefer an email whose domain matches the website; otherwise fall back to
-  // any plausibly real address found on the site (see the domain-mismatch
-  // warning below — it's a judgment call a human can still verify).
-  const domainMatch = candidates.find((e) => isEmailUsableForDomain(e, lead.websiteUrl));
-  const looseMatch = domainMatch ? undefined : candidates.find((e) => isPlausibleEmail(e));
-  const chosen = domainMatch ?? looseMatch;
+  // An address in column D is the TO as it stands, whatever its domain — it is never
+  // swapped for one from E or F. Only an empty D is filled, preferring an address
+  // on the website's domain.
+  const typed = lead.officialEmail.trim();
+  const chosen = typed
+    ? isPlausibleEmail(typed) ? typed : undefined
+    : candidates.find((e) => isEmailUsableForDomain(e, lead.websiteUrl)) ?? candidates.find((e) => isPlausibleEmail(e));
 
   if (!chosen) {
     return {
@@ -126,16 +127,17 @@ async function advanceEnriched(lead: LeadRow): Promise<StageResult> {
       lastError: `${chosen} domain has no mail servers configured (no MX/A records) — likely undeliverable`,
       mxStatus,
     };
-    if (chosen !== lead.officialEmail) updates.officialEmail = chosen;
+    if (chosen !== typed) updates.officialEmail = chosen;
     return { rowNumber: lead.rowNumber, updates };
   }
 
   const updates: StageResult["updates"] = {
     stage: "VERIFIED",
-    lastError: domainMatch ? "" : `domain mismatch warning: ${chosen} does not match website domain — verify before sending`,
+    // With no website there is nothing to compare the address against.
+    lastError: !lead.websiteUrl.trim() || isEmailUsableForDomain(chosen, lead.websiteUrl) ? "" : `domain mismatch warning: ${chosen} does not match website domain — verify before sending`,
     mxStatus,
   };
-  if (chosen !== lead.officialEmail) updates.officialEmail = chosen;
+  if (chosen !== typed) updates.officialEmail = chosen;
   return { rowNumber: lead.rowNumber, updates };
 }
 
@@ -149,7 +151,10 @@ async function advanceVerified(lead: LeadRow): Promise<StageResult> {
     return { rowNumber: lead.rowNumber, updates: { lastError: withCarriedWarning(lead, "no active template configured") } };
   }
 
-  const companyName = lead.companyName.trim() || lead.websiteUrl;
+  const companyName = lead.companyName.trim() || lead.websiteUrl.trim();
+  if (!companyName) {
+    return { rowNumber: lead.rowNumber, updates: { lastError: withCarriedWarning(lead, "add a company name in column B (there is no website to take it from)") } };
+  }
   const greetingName = lead.greetingName.trim() || companyName;
   const { subject, bodyHtml } = renderTemplate(template, companyName, greetingName);
   const warnings = checkSpamSignals(subject, bodyHtml);

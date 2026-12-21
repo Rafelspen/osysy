@@ -182,7 +182,8 @@ sits behind the optional dashboard login (section 1.1) when that's turned on) bo
 same logic in `src/lib/pipeline-runner.ts`:
 
 1. Acquire `pipeline_lock` (90s lease) — skips the run if another tick is still in flight.
-2. Read all Sheet rows not yet `DRAFTED`, take up to 10.
+2. Read all Sheet rows not yet `DRAFTED`, rows with an error last. It moves up to 10 of them
+   and starts no new one after 35 seconds; a stuck row whose error has not changed does not count.
 3. Advance each lead exactly one stage (`src/lib/pipeline.ts`): `SOURCED -> ENRICHED`
    (scrapes the company's own website for an email — skipped entirely if you already put
    one in column D yourself, see section 8), `ENRICHED -> VERIFIED` (sanity check), `VERIFIED -> OUTREACH`
