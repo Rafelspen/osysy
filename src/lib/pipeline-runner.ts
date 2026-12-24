@@ -12,6 +12,8 @@ const LEADS_PER_TICK = 10;
 // The route is killed at 60s and one website search can take 15s, so no new lead is
 // started after this. The rest are picked up by the next run.
 const START_NEW_LEADS_FOR_MS = 35_000;
+// An automatic run finishes each lead, including a mailbox check of up to 12s, so it stops earlier.
+const START_NEW_LEADS_AUTOMATIC_MS = 25_000;
 // SOURCED -> DRAFTED is 5 steps; one spare for a draft that has to be corrected once.
 const MAX_STEPS_PER_LEAD = 6;
 
@@ -118,8 +120,9 @@ export async function runPipelineTick(options: RunOptions = {}): Promise<TickSum
     // Only leads with something new to save use up a slot, so stuck ones (same error
     // as last time) can never keep later leads from being reached.
     let slotsUsed = 0;
+    const startNewFor = options.automatic ? START_NEW_LEADS_AUTOMATIC_MS : START_NEW_LEADS_FOR_MS;
     for (const lead of pending) {
-      if (slotsUsed >= LEADS_PER_TICK || Date.now() - startedAt >= START_NEW_LEADS_FOR_MS) break;
+      if (slotsUsed >= LEADS_PER_TICK || Date.now() - startedAt >= startNewFor) break;
       if (options.automatic) {
         await finishLead(lead);
         continue;

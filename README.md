@@ -789,8 +789,11 @@ tell a real mailbox from a made-up one at the same domain. The **Email Verified*
 question — "does this exact mailbox exist?" — by asking a verification service. That has to be an outside
 service, because a hosting platform like Vercel cannot make the mail-server connection needed to check it.
 
-**Nothing is checked automatically.** The pipeline never spends verification credits. You choose which addresses
-to check, and with which service, from the dashboard — so the free monthly credits go where you want them.
+**One automatic check.** Right before a founder's *personal* email (columns S:Y) becomes a Gmail draft, the pipeline
+(`src/lib/mailbox-check.ts`) requires `Mailbox OK: <the address in column D>` in column Y and asks **ZeroBounce** once per
+address (about one credit; a saved result is reused). `invalid`, `spamtrap`, `abuse` and `do_not_mail` stop the draft;
+`catch-all`, `unknown`, an outage or used-up credits do not. For every other lead nothing is checked automatically: you
+choose which addresses to check, and with which service, from the dashboard.
 
 **Email status and Reach.** Below the stage counters, two cards summarize verification across every lead currently
 on the dashboard: **Email status** (what share of leads have an address found at all, and how many addresses are

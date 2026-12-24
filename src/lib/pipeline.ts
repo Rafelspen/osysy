@@ -7,6 +7,7 @@ import { createDraft, updateDraft, getDraft } from "./gmail";
 import { errorMessage } from "./error";
 import { leadRecipients } from "./lead-recipients";
 import { firstEmailProblem, hasPersonalParts, isPersonalLead, personalSubjectLine } from "./personal-email";
+import { mailboxGate } from "./mailbox-check";
 import { leadEmails, normalizeEmail, undeliverableSet } from "./verification-store";
 
 export type StageResult = {
@@ -229,11 +230,18 @@ async function advanceOutreach(auth: OAuth2Client, lead: LeadRow): Promise<Stage
     };
   }
 
+  // Every new or changed draft passes here, so this is where a founder's address is checked last.
+  const gate = isPersonalLead(lead) ? await mailboxGate(lead) : { problem: null };
+  const checked: StageResult["updates"] = gate.emailVerified ? { emailVerified: gate.emailVerified } : {};
+  if (gate.problem) {
+    return { rowNumber: lead.rowNumber, updates: { ...checked, lastError: withCarriedWarning(lead, gate.problem) } };
+  }
+
   const companyName = lead.companyName.trim() || lead.websiteUrl;
   const greetingName = lead.greetingName.trim() || companyName;
   const email = await firstEmail(lead, resolveVariant(lead.abVariant), companyName, greetingName);
   if (email.problem !== null) {
-    return { rowNumber: lead.rowNumber, updates: { lastError: withCarriedWarning(lead, email.problem) } };
+    return { rowNumber: lead.rowNumber, updates: { ...checked, lastError: withCarriedWarning(lead, email.problem) } };
   }
   const { subject, bodyHtml } = email;
   const { to, cc } = leadRecipients(lead);
@@ -242,19 +250,19 @@ async function advanceOutreach(auth: OAuth2Client, lead: LeadRow): Promise<Stage
   try {
     if (lead.gmailDraftId.trim()) {
       const { threadId } = await updateDraft(auth, lead.gmailDraftId.trim(), fields);
-      const updates: StageResult["updates"] = { stage: "QA", lastError: withCarriedWarning(lead, "") };
+      const updates: StageResult["updates"] = { ...checked, stage: "QA", lastError: withCarriedWarning(lead, "") };
       if (threadId && threadId !== lead.threadId) updates.threadId = threadId;
       return { rowNumber: lead.rowNumber, updates };
     }
     const { id: draftId, threadId } = await createDraft(auth, fields);
     return {
       rowNumber: lead.rowNumber,
-      updates: { gmailDraftId: draftId, threadId, stage: "QA", lastError: withCarriedWarning(lead, "") },
+      updates: { ...checked, gmailDraftId: draftId, threadId, stage: "QA", lastError: withCarriedWarning(lead, "") },
     };
   } catch (err: any) {
     return {
       rowNumber: lead.rowNumber,
-      updates: { lastError: withCarriedWarning(lead, `Gmail draft error: ${errorMessage(err)}`) },
+      updates: { ...checked, lastError: withCarriedWarning(lead, `Gmail draft error: ${errorMessage(err)}`) },
     };
   }
 }
