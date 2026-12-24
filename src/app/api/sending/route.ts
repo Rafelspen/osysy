@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const [state, sent] = await Promise.all([getSendingState(), recentSent()]);
-    return NextResponse.json({ enabled: state.enabled, reason: state.reason, sent });
+    return NextResponse.json({ enabled: state.enabled, reason: state.reason, last_run_at: state.last_run_at, last_result: state.last_result, sent });
   } catch (err) {
     return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }

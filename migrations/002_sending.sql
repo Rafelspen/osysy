@@ -3,7 +3,10 @@ CREATE TABLE IF NOT EXISTS sending_state (
   id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
   enabled BOOLEAN NOT NULL DEFAULT FALSE,
   reason TEXT NOT NULL DEFAULT '',            -- why it is off, in plain words
-  changed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  changed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  bounces_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(), -- moves only when a bounce was shown to Rafael
+  last_run_at TIMESTAMPTZ,
+  last_result TEXT NOT NULL DEFAULT ''        -- what the last run did, or why it could not work
 );
 INSERT INTO sending_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 

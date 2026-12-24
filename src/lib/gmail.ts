@@ -1,4 +1,4 @@
-import { google } from "googleapis";
+import { google, type gmail_v1 } from "googleapis";
 import { OAuth2Client } from "google-auth-library";
 import type { Notice } from "./sending-rules";
 
@@ -119,16 +119,16 @@ export async function sendDraft(auth: OAuth2Client, draftId: string): Promise<{ 
   return { threadId: res.data.threadId ?? "" };
 }
 
-// How many messages a Gmail search finds (stops counting at a few).
+// How many messages a Gmail search finds, Spam and Trash included (stops counting at a few).
 export async function countMessages(auth: OAuth2Client, q: string): Promise<number> {
-  const res = await gmailClient(auth).users.messages.list({ userId: "me", q, maxResults: 5 });
+  const res = await gmailClient(auth).users.messages.list({ userId: "me", q, maxResults: 5, includeSpamTrash: true });
   return (res.data.messages ?? []).length;
 }
 
 // Delivery notices ("Address not found", "Message blocked"...) of the last week.
 export async function deliveryNotices(auth: OAuth2Client): Promise<Notice[]> {
   const api = gmailClient(auth);
-  const list = await api.users.messages.list({ userId: "me", q: "from:(mailer-daemon OR postmaster) newer_than:7d", maxResults: 25 });
+  const list = await api.users.messages.list({ userId: "me", q: "from:(mailer-daemon OR postmaster) newer_than:7d", maxResults: 25, includeSpamTrash: true });
   return Promise.all(
     (list.data.messages ?? []).map(async ({ id }) => {
       const res = await api.users.messages.get({ userId: "me", id: id!, format: "metadata", metadataHeaders: ["Subject", "X-Failed-Recipients"] });
@@ -156,6 +156,7 @@ export type ThreadMessage = {
   references: string;
   subject: string;
   at: number; // when it was sent or received, in milliseconds
+  to: string;
 };
 
 // Reads only headers and labels of one thread (format=metadata) — never
@@ -168,7 +169,7 @@ export async function getThreadMessages(auth: OAuth2Client, threadId: string): P
       userId: "me",
       id: threadId,
       format: "metadata",
-      metadataHeaders: ["Message-ID", "References", "Subject"],
+      metadataHeaders: ["Message-ID", "References", "Subject", "To"],
     });
     return (res.data.messages ?? []).map((m) => {
       const headers = m.payload?.headers ?? [];
@@ -180,6 +181,7 @@ export async function getThreadMessages(auth: OAuth2Client, threadId: string): P
         references: get("References"),
         subject: get("Subject"),
         at: Number(m.internalDate ?? 0),
+        to: get("To"),
       };
     });
   } catch (err: any) {
@@ -196,6 +198,7 @@ export type FetchedDraft = {
   bcc: string;
   subject: string;
   bodyPlainText: string;
+  changedAt: number; // last change, in milliseconds
 };
 
 function decodeBase64Url(data: string): string {
@@ -214,8 +217,15 @@ export async function getDraft(auth: OAuth2Client, draftId: string): Promise<Fet
       headerList.find((h) => h.name?.toLowerCase() === name.toLowerCase())?.value ?? "";
 
     let bodyPlainText = "";
-    const parts = message.payload?.parts ?? [];
-    const plainPart = parts.find((p) => p.mimeType === "text/plain");
+    // The text sits deeper when a file is attached.
+    const findPlain = (parts: gmail_v1.Schema$MessagePart[]): gmail_v1.Schema$MessagePart | undefined => {
+      for (const p of parts) {
+        if (p.mimeType === "text/plain" && p.body?.data) return p;
+        const inside = findPlain(p.parts ?? []);
+        if (inside) return inside;
+      }
+    };
+    const plainPart = findPlain(message.payload?.parts ?? []);
     if (plainPart?.body?.data) {
       bodyPlainText = decodeBase64Url(plainPart.body.data);
     } else if (message.payload?.body?.data) {
@@ -230,6 +240,7 @@ export async function getDraft(auth: OAuth2Client, draftId: string): Promise<Fet
       bcc: getHeader("Bcc"),
       subject: getHeader("Subject"),
       bodyPlainText,
+      changedAt: Number(message.internalDate ?? 0),
     };
   } catch (err: any) {
     if (err?.code === 404 || err?.response?.status === 404) return null;

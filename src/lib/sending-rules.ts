@@ -11,6 +11,8 @@
 export const MAX_FIRST_EMAILS_PER_DAY = 1;
 export const MAX_FOLLOW_UPS_PER_DAY = 2;
 export const FOLLOW_UP_AFTER_WORKING_DAYS = 5;
+// A draft that changed a moment ago may still be open in front of Rafael.
+export const LEAVE_FRESH_DRAFT_MINUTES = 20;
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
@@ -86,12 +88,22 @@ export function draftProblem(draft: DraftToCheck, email: string): string | null 
 export type Notice = { threadId: string; subject: string; snippet: string; failedRecipient: string; at: number };
 
 // A real delivery failure for one of our emails. "Delay" notices only mean that Gmail keeps trying.
-export function bouncedAddress(notices: Notice[], ours: { email: string; threadId: string }[], since: number): string | null {
+export function bounces(notices: Notice[], ours: { email: string; threadId: string }[], since: number): { emails: string[]; latest: number } {
+  const emails = new Set<string>();
+  let latest = since;
   for (const n of notices) {
     if (n.at <= since || /\(delay\)|delivery incomplete|will retry/i.test(`${n.subject} ${n.snippet}`)) continue;
     const text = `${n.failedRecipient} ${n.snippet}`.toLowerCase();
     const hit = ours.find((o) => (o.threadId && o.threadId === n.threadId) || text.includes(o.email));
-    if (hit) return hit.email;
+    if (!hit) continue;
+    emails.add(hit.email);
+    latest = Math.max(latest, n.at);
   }
-  return null;
+  return { emails: [...emails], latest };
+}
+
+// Company address -> its domain. Gmail and other private addresses say nothing about the company.
+export function companyDomain(email: string): string | null {
+  const domain = email.split("@")[1]?.trim().toLowerCase() ?? "";
+  return !domain || /^(gmail|googlemail|outlook|hotmail|live|yahoo|icloud|me|aol|proton|protonmail|gmx)\./.test(domain) ? null : domain;
 }

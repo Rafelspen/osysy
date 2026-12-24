@@ -6,7 +6,7 @@ type Sent = { email: string; kind: "first" | "follow_up"; company: string; statu
 
 // Automatic sending: is it ON, why did it stop, what went out. One button.
 export function SendingCard() {
-  const [data, setData] = useState<{ enabled: boolean; reason: string; sent: Sent[] } | null>(null);
+  const [data, setData] = useState<{ enabled: boolean; reason: string; last_run_at: string | null; last_result: string; sent: Sent[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -18,6 +18,7 @@ export function SendingCard() {
       setData(body);
       setError(null);
     } catch {
+      setData(null);
       setError("Couldn't load automatic sending. Refresh the page.");
     }
   }, []);
@@ -39,6 +40,9 @@ export function SendingCard() {
     }
   }
 
+  // If the state can't be read, the button is always STOP.
+  const on = data ? data.enabled : true;
+
   return (
     <section className="rounded-lg border border-slate-200 bg-white p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -55,22 +59,27 @@ export function SendingCard() {
             At most one first email and two follow-ups per working day. To stop one email, delete its draft in Gmail.
           </p>
         </div>
-        {data && (
+        {(data || error) && (
           <button
             type="button"
-            onClick={() => turn(!data.enabled)}
+            onClick={() => turn(!on)}
             disabled={busy}
             className={`rounded-md px-4 py-2 text-sm font-medium disabled:opacity-50 ${
-              data.enabled ? "bg-red-700 text-white hover:bg-red-800" : "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
+              on ? "bg-red-700 text-white hover:bg-red-800" : "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
             }`}
           >
-            {busy ? "One moment..." : data.enabled ? "STOP all sending" : "Turn ON"}
+            {busy ? "One moment..." : on ? "STOP all sending" : "Turn ON"}
           </button>
         )}
       </div>
       {error && <p role="alert" className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
       {data && !data.enabled && data.reason && (
         <p className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">Why it is off: {data.reason}</p>
+      )}
+      {data?.last_run_at && (
+        <p className="mt-3 text-sm text-slate-600">
+          Last run, {new Date(data.last_run_at).toLocaleString("en-GB", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Rome" })}: {data.last_result}
+        </p>
       )}
       {data && data.sent.length > 0 && (
         <ul className="mt-3 space-y-1 text-sm text-slate-700">

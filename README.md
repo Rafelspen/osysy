@@ -2,7 +2,8 @@
 
 Single-user control room for an automated cold-outreach pipeline. Leads live in a Google
 Sheet; this app reads/advances them through pipeline stages and drafts personalized emails
-in Gmail for manual review and send. Nothing is ever auto-sent.
+in Gmail for manual review. Automatic sending exists but is OFF by default (dashboard card "Automatic
+sending"): it needs an approval for that day in column Z, one first email and at most two follow-ups a day.
 
 > **Setting this up on new accounts, or having an AI agent do it?** Go straight to [section 12](#12-fresh-install-on-new-accounts-person--browser-agent). Google-specific steps are in section 10, agent rules in section 11.
 
@@ -218,9 +219,10 @@ emails, not a mailer. The build deliberately:
   This is one of the heaviest-weighted spam signals mail providers use — do not add it
   later "for analytics."
 - Never attaches anything on first outreach.
-- Never auto-sends. Every message is a Gmail **draft** you send manually, one at a time,
-  from your real account — this is already close to best-case deliverability. Don't build
-  a "send all drafts" button; that erodes the exact thing that makes this work.
+- Every message is a Gmail **draft** first, sent from your real account. Automatic sending
+  (`src/lib/sending.ts`, OFF by default) sends only drafts approved for that day, one first
+  email a day, and stops by itself on a bounce or an unclear result. Don't build a "send all
+  drafts" button; that erodes the exact thing that makes this work.
 - Runs a soft, non-blocking spam-signal checklist (`src/lib/spam-check.ts`) before each
   draft — ALL-CAPS/exclamation points in the subject, fake Re:/Fwd:, stacked dollar
   amounts, trigger phrases, more than one link — and logs warnings to `last_error`. It

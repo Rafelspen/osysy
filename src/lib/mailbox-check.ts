@@ -18,7 +18,7 @@ export function confirmedAddress(factCheck: string): string | null {
   return match ? normalizeEmail(match[1].replace(/\.+$/, "")) : null;
 }
 
-function refused(check: Check): boolean {
+export function refused(check: Check): boolean {
   return check.v === "undeliverable" || /^(abuse|do_not_mail|spamtrap)\b/i.test(check.raw);
 }
 
