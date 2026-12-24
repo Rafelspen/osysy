@@ -31,6 +31,7 @@ export type LeadRow = {
   personalFollowup2: string;
   personalFollowup3: string;
   factCheck: string;
+  sendStatus: string; // Z — today's approval by Claude, then the result written by the app, see sending-rules.ts
   leadId: string; // permanent id of this lead (column R); rows move when the Sheet is sorted, this does not
 };
 
@@ -60,13 +61,14 @@ const HEADER = [
   "personal_followup_2",
   "personal_followup_3",
   "fact_check",
+  "send_status",
 ];
 
 // Ranges omit a sheet name on purpose: the Sheets Values API defaults to the
 // first visible tab when none is given, so this works regardless of what the
 // user names their tab.
-const DATA_RANGE = "A2:Y";
-const FULL_RANGE = "A1:Y";
+const DATA_RANGE = "A2:Z";
+const FULL_RANGE = "A1:Z";
 
 export function extractSheetId(url: string): string {
   const match = url.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
@@ -104,13 +106,13 @@ export async function validateSheetAccess(auth: OAuth2Client, sheetId: string): 
   await api.spreadsheets.values.get({ spreadsheetId: sheetId, range: "A1" });
 }
 
-// Sheets connected before the newer columns existed have no labels for L:Y. Fill in
+// Sheets connected before the newer columns existed have no labels for L:Z. Fill in
 // only the labels that are empty — nothing that already has text is touched.
 export async function ensureHeaders(auth: OAuth2Client, sheetId: string): Promise<void> {
   const api = client(auth);
-  const res = await api.spreadsheets.values.get({ spreadsheetId: sheetId, range: "L1:Y1" });
+  const res = await api.spreadsheets.values.get({ spreadsheetId: sheetId, range: "L1:Z1" });
   const existing = res.data.values?.[0] ?? [];
-  const columns = ["L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y"];
+  const columns = ["L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"];
   const data = columns
     .map((col, i) => ({ range: `${col}1`, values: [[HEADER[11 + i]]], missing: !String(existing[i] ?? "").trim() }))
     .filter((d) => d.missing)
@@ -165,6 +167,7 @@ export async function readLeadRows(auth: OAuth2Client, sheetId: string): Promise
       personalFollowup2: row[22] ?? "",
       personalFollowup3: row[23] ?? "",
       factCheck: row[24] ?? "",
+      sendStatus: row[25] ?? "",
     }))
     .filter((r) => r.source || r.websiteUrl || r.companyName); // skip fully blank trailing rows
 }
@@ -220,6 +223,7 @@ export async function updateLeadRow(
     personalFollowup2: "W",
     personalFollowup3: "X",
     factCheck: "Y",
+    sendStatus: "Z",
   };
 
   const data: sheets_v4.Schema$ValueRange[] = Object.entries(updates)

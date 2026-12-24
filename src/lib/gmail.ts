@@ -1,5 +1,6 @@
 import { google } from "googleapis";
 import { OAuth2Client } from "google-auth-library";
+import type { Notice } from "./sending-rules";
 
 export type DraftFields = {
   to: string;
@@ -112,6 +113,37 @@ export async function deleteDraft(auth: OAuth2Client, draftId: string): Promise<
   await gmailClient(auth).users.drafts.delete({ userId: "me", id: draftId });
 }
 
+// Sends one existing draft exactly as it is. Only sending.ts may call this.
+export async function sendDraft(auth: OAuth2Client, draftId: string): Promise<{ threadId: string }> {
+  const res = await gmailClient(auth).users.drafts.send({ userId: "me", requestBody: { id: draftId } }, { retry: false });
+  return { threadId: res.data.threadId ?? "" };
+}
+
+// How many messages a Gmail search finds (stops counting at a few).
+export async function countMessages(auth: OAuth2Client, q: string): Promise<number> {
+  const res = await gmailClient(auth).users.messages.list({ userId: "me", q, maxResults: 5 });
+  return (res.data.messages ?? []).length;
+}
+
+// Delivery notices ("Address not found", "Message blocked"...) of the last week.
+export async function deliveryNotices(auth: OAuth2Client): Promise<Notice[]> {
+  const api = gmailClient(auth);
+  const list = await api.users.messages.list({ userId: "me", q: "from:(mailer-daemon OR postmaster) newer_than:7d", maxResults: 25 });
+  return Promise.all(
+    (list.data.messages ?? []).map(async ({ id }) => {
+      const res = await api.users.messages.get({ userId: "me", id: id!, format: "metadata", metadataHeaders: ["Subject", "X-Failed-Recipients"] });
+      const header = (name: string) => res.data.payload?.headers?.find((h) => h.name?.toLowerCase() === name)?.value ?? "";
+      return {
+        threadId: res.data.threadId ?? "",
+        subject: header("subject"),
+        snippet: res.data.snippet ?? "",
+        failedRecipient: header("x-failed-recipients"),
+        at: Number(res.data.internalDate ?? 0),
+      };
+    })
+  );
+}
+
 export async function getConnectedEmail(auth: OAuth2Client): Promise<string | null> {
   const res = await gmailClient(auth).users.getProfile({ userId: "me" });
   return res.data.emailAddress ?? null;
@@ -123,6 +155,7 @@ export type ThreadMessage = {
   messageId: string; // RFC 2822 Message-ID header, with angle brackets
   references: string;
   subject: string;
+  at: number; // when it was sent or received, in milliseconds
 };
 
 // Reads only headers and labels of one thread (format=metadata) — never
@@ -146,6 +179,7 @@ export async function getThreadMessages(auth: OAuth2Client, threadId: string): P
         messageId: get("Message-ID"),
         references: get("References"),
         subject: get("Subject"),
+        at: Number(m.internalDate ?? 0),
       };
     });
   } catch (err: any) {
@@ -159,6 +193,7 @@ export type FetchedDraft = {
   threadId: string;
   to: string;
   cc: string;
+  bcc: string;
   subject: string;
   bodyPlainText: string;
 };
@@ -192,6 +227,7 @@ export async function getDraft(auth: OAuth2Client, draftId: string): Promise<Fet
       threadId: message.threadId ?? "",
       to: getHeader("To"),
       cc: getHeader("Cc"),
+      bcc: getHeader("Bcc"),
       subject: getHeader("Subject"),
       bodyPlainText,
     };

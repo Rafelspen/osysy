@@ -5,6 +5,7 @@ import type { ApiProviderId, ProviderStatus } from "@/lib/email-verifier";
 import { leadEmails, parseStore, summarizeLead, type ProviderId, type Verdict } from "@/lib/verification-store";
 import { EmailPopover, SelectedEmailsPanel, useSelection, VerifyButtons } from "./verification";
 import { EmailStatusCard, ReachSignalCard } from "./summary";
+import { SendingCard } from "./sending";
 import { EnrichmentModal, MAX_ENRICH_CHUNK, type EnrichJob } from "./enrichment";
 import {
   FOLLOW_UPS,
@@ -504,6 +505,8 @@ export default function DashboardPage() {
           </button>
         </div>
       </div>
+
+      <SendingCard />
 
       {looping && loopStatus && (
         <div className="flex items-center justify-between gap-4 rounded-md border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">

@@ -1,7 +1,21 @@
 {
   "framework": "nextjs",
   "crons": [
-    { "path": "/api/pipeline/weekly", "schedule": "0 11 * * 1" },
-    { "path": "/api/pipeline/weekly", "schedule": "0 13 * * 1" }
+    {
+      "path": "/api/pipeline/weekly",
+      "schedule": "0 11 * * 1"
+    },
+    {
+      "path": "/api/pipeline/weekly",
+      "schedule": "0 13 * * 1"
+    },
+    {
+      "path": "/api/sending/run",
+      "schedule": "0 9 * * 1-5"
+    },
+    {
+      "path": "/api/sending/run",
+      "schedule": "0 14 * * 1-5"
+    }
   ]
 }
