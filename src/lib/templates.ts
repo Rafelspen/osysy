@@ -89,6 +89,36 @@ export async function assignVariant(name: TemplateName): Promise<Variant> {
   return Math.random() < 0.5 ? "a" : "b";
 }
 
+// ---- ON / OFF -------------------------------------------------------------------
+//
+// OFF = no active version of that slot+variant, so drafting behaves as if it was never
+// saved: Variant B OFF -> its leads use Variant A; a follow-up OFF -> its button says so.
+// The text itself is kept, and ON brings the newest version back.
+
+// The pipeline can't draft anything without this one.
+export function canTurnOff(name: TemplateName, variant: Variant): boolean {
+  return !(name === "first_outreach" && variant === "a");
+}
+
+// The newest saved version, whether it is ON or OFF.
+export async function getLatestTemplate(name: TemplateName, variant: Variant = "a"): Promise<Template | null> {
+  const rows = await query<Template>("SELECT * FROM templates WHERE name = $1 ORDER BY version DESC LIMIT 1", [dbName(name, variant)]);
+  return rows[0] ?? null;
+}
+
+// Returns false when there is nothing saved to turn ON or OFF.
+export async function setTemplateOn(name: TemplateName, variant: Variant, on: boolean): Promise<boolean> {
+  const key = dbName(name, variant);
+  const rows = await query<{ id: number }>(
+    `UPDATE templates
+        SET is_active = ($2::boolean AND version = (SELECT MAX(version) FROM templates WHERE name = $1))
+      WHERE name = $1
+      RETURNING id`,
+    [key, on]
+  );
+  return rows.length > 0;
+}
+
 export async function listTemplates(): Promise<Template[]> {
   return query<Template>("SELECT * FROM templates ORDER BY version DESC");
 }

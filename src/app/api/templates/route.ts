@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { listTemplates, createTemplateVersion, getActiveTemplate, isTemplateName, isVariant } from "@/lib/templates";
+import { canTurnOff, listTemplates, createTemplateVersion, getActiveTemplate, isTemplateName, isVariant, setTemplateOn } from "@/lib/templates";
 import { errorMessage } from "@/lib/error";
 
 export const dynamic = "force-dynamic";
@@ -38,6 +38,28 @@ export async function POST(req: NextRequest) {
   try {
     const template = await createTemplateVersion({ subject, body_html: bodyHtml, name, variant });
     return NextResponse.json({ template });
+  } catch (err) {
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
+  }
+}
+
+// Turns one saved template ON or OFF: { name, variant, on }. The text is never changed.
+export async function PATCH(req: NextRequest) {
+  const body = await req.json().catch(() => null);
+  const name = body?.name;
+  const variant = body?.variant;
+  const on = body?.on;
+  if (!isTemplateName(name) || !isVariant(variant) || typeof on !== "boolean") {
+    return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+  }
+  if (!on && !canTurnOff(name, variant)) {
+    return NextResponse.json({ error: "First outreach, Variant A must stay ON: the app needs it to write drafts." }, { status: 409 });
+  }
+  try {
+    if (!(await setTemplateOn(name, variant, on))) {
+      return NextResponse.json({ error: "This template was never saved." }, { status: 404 });
+    }
+    return NextResponse.json({ ok: true, on });
   } catch (err) {
     return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }

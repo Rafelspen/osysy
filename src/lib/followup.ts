@@ -43,7 +43,7 @@ export async function draftFollowUp(
   // A follow-up written for this founder (columns V:X) wins over the template.
   const personal = personalFollowUp(lead, step);
   const template = personal ? null : await getActiveTemplate(`follow_up_${step}` as TemplateName, resolveVariant(lead.abVariant));
-  if (!personal && !template) return fail(400, `Save the "${label}" template on the Templates page first.`);
+  if (!personal && !template) return fail(400, `The "${label}" template is OFF or not saved. Turn it ON on the Templates page first.`);
 
   // Find the thread: stored at draft time, else recovered from the first draft if it still exists.
   let threadId = lead.threadId.trim();

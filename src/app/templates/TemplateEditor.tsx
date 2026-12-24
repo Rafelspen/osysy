@@ -26,6 +26,8 @@ export default function TemplateEditor({
   description,
   showSubject,
   isSaved,
+  isOn,
+  canTurnOff,
   initialSubject,
   initialBody,
   idleHint,
@@ -36,6 +38,8 @@ export default function TemplateEditor({
   description?: string;
   showSubject: boolean;
   isSaved: boolean;
+  isOn: boolean;
+  canTurnOff: boolean;
   initialSubject: string;
   initialBody: string;
   // Shown instead of the usual "Not saved yet" meaning when that's expected and fine
@@ -47,9 +51,32 @@ export default function TemplateEditor({
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(isSaved);
   const [message, setMessage] = useState<string | null>(null);
+  const [on, setOn] = useState(isOn);
+  const [switching, setSwitching] = useState(false);
 
   const previewSubject = useMemo(() => render(subject), [subject]);
   const previewBody = useMemo(() => render(fillPersonalParts(bodyHtml, SAMPLE_PERSONAL)), [bodyHtml]);
+
+  async function handleSwitch() {
+    setSwitching(true);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/templates", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, variant, on: !on }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error ?? "Couldn't change it. Try again.");
+      }
+      setOn(!on);
+    } catch (err: any) {
+      setMessage(err.message);
+    } finally {
+      setSwitching(false);
+    }
+  }
 
   async function handleSave() {
     setSaving(true);
@@ -65,6 +92,7 @@ export default function TemplateEditor({
         throw new Error(data.error ?? "Failed to save template");
       }
       setSaved(true);
+      setOn(true);
       setMessage("Saved as new active version.");
     } catch (err: any) {
       setMessage(err.message);
@@ -79,15 +107,28 @@ export default function TemplateEditor({
         <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
         <span
           className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-            saved ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-800"
+            !saved ? "bg-amber-100 text-amber-800" : on ? "bg-green-100 text-green-800" : "bg-slate-100 text-slate-600"
           }`}
         >
-          {saved ? "Saved" : "Not saved yet"}
+          {!saved ? "Not saved yet" : on ? "ON" : "OFF"}
         </span>
+        {saved && canTurnOff && (
+          <button
+            type="button"
+            onClick={handleSwitch}
+            disabled={switching || saving}
+            className="rounded-md border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            {switching ? "Changing..." : on ? "Turn OFF" : "Turn ON"}
+          </button>
+        )}
       </div>
       {description && <p className="text-sm text-slate-600">{description}</p>}
       {!saved && idleHint && <p className="text-xs text-slate-500">{idleHint}</p>}
 
+      {saved && !on ? (
+        message && <p className="text-sm text-slate-600">{message}</p>
+      ) : (
       <div className="grid gap-6 md:grid-cols-2">
         <div className="space-y-4 rounded-lg border border-slate-200 bg-white p-6">
           {showSubject && (
@@ -140,6 +181,7 @@ export default function TemplateEditor({
           />
         </div>
       </div>
+      )}
     </section>
   );
 }

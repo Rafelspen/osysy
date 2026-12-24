@@ -1,4 +1,4 @@
-import { getActiveTemplateExact, TEMPLATE_NAMES, type Template, type TemplateName } from "@/lib/templates";
+import { canTurnOff, getLatestTemplate, TEMPLATE_NAMES, type Template, type TemplateName } from "@/lib/templates";
 import { errorMessage } from "@/lib/error";
 import TemplateEditor from "./TemplateEditor";
 
@@ -60,9 +60,9 @@ export default async function TemplatesPage() {
   let dbError: string | null = null;
   try {
     for (const name of TEMPLATE_NAMES) {
-      // The exact saved state of each — no fallback — so an unsaved Variant B always
-      // shows as unsaved, never pre-filled with Variant A's content.
-      const [a, b] = await Promise.all([getActiveTemplateExact(name, "a"), getActiveTemplateExact(name, "b")]);
+      // The newest saved text of each, ON or OFF — no fallback — so an unsaved Variant B
+      // always shows as unsaved, never pre-filled with Variant A's content.
+      const [a, b] = await Promise.all([getLatestTemplate(name, "a"), getLatestTemplate(name, "b")]);
       activeA[name] = a;
       activeB[name] = b;
     }
@@ -77,6 +77,10 @@ export default async function TemplatesPage() {
         <p className="text-sm text-slate-600">
           Each template is saved on its own. Saving creates a new version and deactivates only that template&rsquo;s previous
           version. A follow-up template must be saved before its button on the dashboard will work.
+        </p>
+        <p className="mt-2 text-sm text-slate-600">
+          <strong>ON / OFF:</strong> a template that is OFF is never used, and its text is kept for later. First outreach,
+          Variant A always stays ON, because it holds your personal emails.
         </p>
         <p className="mt-2 text-sm text-slate-600">
           <strong>Optional A/B testing:</strong> save a <strong>Variant B</strong> below any template to start splitting new
@@ -105,6 +109,8 @@ export default async function TemplatesPage() {
               variant="a"
               title="Variant A"
               isSaved={!!savedA}
+              isOn={!!savedA?.is_active}
+              canTurnOff={canTurnOff(name, "a")}
               initialSubject={savedA?.subject ?? DEFAULT_SUBJECT}
               initialBody={savedA?.body_html ?? block.defaultBody}
               showSubject={block.showSubject}
@@ -114,6 +120,8 @@ export default async function TemplatesPage() {
               variant="b"
               title="Variant B"
               isSaved={!!savedB}
+              isOn={!!savedB?.is_active}
+              canTurnOff={canTurnOff(name, "b")}
               initialSubject={savedB?.subject ?? DEFAULT_SUBJECT}
               initialBody={savedB?.body_html ?? block.defaultBody}
               showSubject={block.showSubject}
