@@ -35,6 +35,9 @@ type Lead = {
   followup2DraftId: string;
   followup3DraftId: string;
   abVariant?: string;
+  personalSubject?: string;
+  personalEmail?: string;
+  factCheck?: string;
 };
 
 // "Run until done" safety limits. A lead needs at most 5 runs to reach DRAFTED and

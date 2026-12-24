@@ -2,6 +2,7 @@ import { OAuth2Client } from "google-auth-library";
 import { LeadRow, updateLeadRow } from "./sheets";
 import { createDraft, getDraft, getThreadMessages } from "./gmail";
 import { getActiveTemplate, renderTemplate, resolveVariant, type TemplateName } from "./templates";
+import { personalFollowUp } from "./personal-email";
 import { leadRecipients } from "./pipeline";
 import { errorMessage } from "./error";
 
@@ -39,8 +40,10 @@ export async function draftFollowUp(
   // Same A/B variant this lead's first email used (assigned once, in advanceVerified — see
   // templates.ts), so the whole sequence stays in one voice. Falls back to Variant A if this
   // follow-up step never had its own Variant B saved.
-  const template = await getActiveTemplate(`follow_up_${step}` as TemplateName, resolveVariant(lead.abVariant));
-  if (!template) return fail(400, `Save the "${label}" template on the Templates page first.`);
+  // A follow-up written for this founder (columns U:W) wins over the template.
+  const personal = personalFollowUp(lead, step);
+  const template = personal ? null : await getActiveTemplate(`follow_up_${step}` as TemplateName, resolveVariant(lead.abVariant));
+  if (!personal && !template) return fail(400, `Save the "${label}" template on the Templates page first.`);
 
   // Find the thread: stored at draft time, else recovered from the first draft if it still exists.
   let threadId = lead.threadId.trim();
@@ -96,7 +99,7 @@ export async function draftFollowUp(
   const { to, cc } = leadRecipients(lead);
   const companyName = lead.companyName.trim() || lead.websiteUrl;
   const greetingName = lead.greetingName.trim() || companyName;
-  const { bodyHtml } = renderTemplate(template, companyName, greetingName);
+  const bodyHtml = personal ?? renderTemplate(template!, companyName, greetingName).bodyHtml;
 
   const created = await createDraft(auth, {
     to,

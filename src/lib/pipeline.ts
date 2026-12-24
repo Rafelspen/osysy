@@ -1,11 +1,12 @@
 import { OAuth2Client } from "google-auth-library";
 import { LeadRow } from "./sheets";
 import { discoverEmails, isEmailUsableForDomain, isPlausibleEmail, summarizeMxStatus } from "./email-discovery";
-import { assignVariant, getActiveTemplate, renderTemplate, resolveVariant } from "./templates";
+import { assignVariant, getActiveTemplate, renderTemplate, resolveVariant, type Variant } from "./templates";
 import { checkSpamSignals } from "./spam-check";
 import { createDraft, updateDraft, getDraft } from "./gmail";
 import { errorMessage } from "./error";
 import { leadRecipients } from "./lead-recipients";
+import { firstEmailProblem, isPersonalLead, renderPersonalFirst } from "./personal-email";
 import { leadEmails, normalizeEmail, undeliverableSet } from "./verification-store";
 
 export type StageResult = {
@@ -46,6 +47,25 @@ function undeliverableStop(lead: LeadRow): StageResult | null {
   };
 }
 
+// A lead with a personal email never falls back to the template: if that email is incomplete
+// or not freshly fact-checked, the lead stops here and says why.
+function personalStop(lead: LeadRow): StageResult | null {
+  if (!isPersonalLead(lead)) return null;
+  // Drafts swap a failed TO for the address in E or F; a personal email may only go to its founder.
+  const failed = undeliverableSet(lead.emailVerified).has(normalizeEmail(lead.officialEmail));
+  const problem = failed
+    ? `checked and undeliverable: ${lead.officialEmail.trim()} — put a working address for this founder in column D`
+    : firstEmailProblem(lead);
+  return problem ? { rowNumber: lead.rowNumber, updates: { lastError: withCarriedWarning(lead, problem) } } : null;
+}
+
+// The first email for this lead: its own personal one, else the active template.
+async function firstEmail(lead: LeadRow, variant: Variant, companyName: string, greetingName: string) {
+  if (isPersonalLead(lead)) return renderPersonalFirst(lead);
+  const template = await getActiveTemplate("first_outreach", variant);
+  return template ? renderTemplate(template, companyName, greetingName) : null;
+}
+
 function companyNameOrFallback(lead: LeadRow, discovered: string | null): string {
   if (lead.companyName.trim()) return lead.companyName.trim();
   if (discovered) return discovered;
@@ -57,6 +77,9 @@ function companyNameOrFallback(lead: LeadRow, discovered: string | null): string
 }
 
 async function advanceSourced(lead: LeadRow): Promise<StageResult> {
+  // Before any website search: a personal email must never go to an address found on a website.
+  const personalProblem = personalStop(lead);
+  if (personalProblem) return personalProblem;
   // A manually-provided email in column D (TO) is authoritative — skip the
   // website scraper entirely rather than second-guess or overwrite it. This
   // covers checking a company's site yourself, or putting a specific
@@ -162,40 +185,37 @@ async function advanceEnriched(lead: LeadRow): Promise<StageResult> {
 }
 
 async function advanceVerified(lead: LeadRow): Promise<StageResult> {
-  const stopped = undeliverableStop(lead);
+  const stopped = undeliverableStop(lead) ?? personalStop(lead);
   if (stopped) return stopped;
+  const personal = isPersonalLead(lead);
   // Decided exactly once per lead, here (its first render), then reused by every later
   // stage and every follow-up via resolveVariant — see the note in templates.ts.
   const alreadyAssigned = lead.abVariant.trim() !== "";
-  const variant = alreadyAssigned ? resolveVariant(lead.abVariant) : await assignVariant("first_outreach");
-  const template = await getActiveTemplate("first_outreach", variant);
-  if (!template) {
-    return { rowNumber: lead.rowNumber, updates: { lastError: withCarriedWarning(lead, "no active template configured") } };
-  }
-
+  const variant = alreadyAssigned || personal ? resolveVariant(lead.abVariant) : await assignVariant("first_outreach");
   const companyName = lead.companyName.trim() || lead.websiteUrl.trim();
   if (!companyName) {
     return { rowNumber: lead.rowNumber, updates: { lastError: withCarriedWarning(lead, "add a company name in column B (there is no website to take it from)") } };
   }
   const greetingName = lead.greetingName.trim() || companyName;
-  const { subject, bodyHtml } = renderTemplate(template, companyName, greetingName);
+  const email = await firstEmail(lead, variant, companyName, greetingName);
+  if (!email) {
+    return { rowNumber: lead.rowNumber, updates: { lastError: withCarriedWarning(lead, "no active template configured") } };
+  }
+  const { subject, bodyHtml } = email;
   const warnings = checkSpamSignals(subject, bodyHtml);
 
   const updates: StageResult["updates"] = {
     stage: "OUTREACH",
     lastError: withCarriedWarning(lead, warnings.length ? `deliverability warning: ${warnings.join("; ")}` : ""),
   };
-  if (!alreadyAssigned) updates.abVariant = variant.toUpperCase();
+  // A personal email is not part of the A/B test, so its lead gets no variant.
+  if (!alreadyAssigned && !personal) updates.abVariant = variant.toUpperCase();
   return { rowNumber: lead.rowNumber, updates };
 }
 
 async function advanceOutreach(auth: OAuth2Client, lead: LeadRow): Promise<StageResult> {
-  const stopped = undeliverableStop(lead);
+  const stopped = undeliverableStop(lead) ?? personalStop(lead);
   if (stopped) return stopped;
-  const template = await getActiveTemplate("first_outreach", resolveVariant(lead.abVariant));
-  if (!template) {
-    return { rowNumber: lead.rowNumber, updates: { lastError: withCarriedWarning(lead, "no active template configured") } };
-  }
   if (!lead.officialEmail.trim()) {
     return {
       rowNumber: lead.rowNumber,
@@ -205,7 +225,11 @@ async function advanceOutreach(auth: OAuth2Client, lead: LeadRow): Promise<Stage
 
   const companyName = lead.companyName.trim() || lead.websiteUrl;
   const greetingName = lead.greetingName.trim() || companyName;
-  const { subject, bodyHtml } = renderTemplate(template, companyName, greetingName);
+  const email = await firstEmail(lead, resolveVariant(lead.abVariant), companyName, greetingName);
+  if (!email) {
+    return { rowNumber: lead.rowNumber, updates: { lastError: withCarriedWarning(lead, "no active template configured") } };
+  }
+  const { subject, bodyHtml } = email;
   const { to, cc } = leadRecipients(lead);
   const fields = { to, cc, subject, bodyHtml };
 
@@ -237,14 +261,13 @@ async function advanceQA(auth: OAuth2Client, lead: LeadRow): Promise<StageResult
     };
   }
 
-  const template = await getActiveTemplate("first_outreach", resolveVariant(lead.abVariant));
-  if (!template) {
-    return { rowNumber: lead.rowNumber, updates: { lastError: withCarriedWarning(lead, "no active template configured") } };
-  }
-
   const companyName = lead.companyName.trim() || lead.websiteUrl;
   const greetingName = lead.greetingName.trim() || companyName;
-  const { subject, bodyHtml } = renderTemplate(template, companyName, greetingName);
+  const email = await firstEmail(lead, resolveVariant(lead.abVariant), companyName, greetingName);
+  if (!email) {
+    return { rowNumber: lead.rowNumber, updates: { lastError: withCarriedWarning(lead, "no active template configured") } };
+  }
+  const { subject, bodyHtml } = email;
 
   let draft;
   try {

@@ -231,7 +231,7 @@ risk than anything in the email body.
 
 ## 8. Sheet contract
 
-Columns A–R, header row required, exact order:
+Columns A–X, header row required, exact order:
 
 | Col | Field | Filled by |
 |---|---|---|
@@ -254,14 +254,22 @@ Columns A–R, header row required, exact order:
 | P | email_verified | Dashboard verification buttons (section 13) — JSON of per-address results from ZeroBounce / Hunter / Clay |
 | Q | ab_variant | Pipeline (VERIFIED) — `""` / `A` / `B`, an optional A/B test's assignment (section 14) |
 | R | lead_id | Pipeline — a permanent id given to every lead on the first run (or by `/add-lead`). Don't edit it. It is how a run finds a lead's row again if you sort the Sheet or delete a row while it is running |
+| S | personal_subject | Claude (weekly task) or you — the subject written for this one founder |
+| T | personal_email | Claude or you — the whole first email as plain text, greeting and name included |
+| U, V, W | personal_followup_1, _2, _3 | Optional — a follow-up written for this founder. Empty = the template is used |
+| X | fact_check | `Checked 28 December 2026. Source: https://...` — required for a personal email |
 
-If you connected your Sheet before these columns existed, add the header `mx_status` to K1 yourself — the pipeline writes to K regardless, but the column won't have a label until you add it. Headers L1:R1 are filled in automatically the next pipeline run, if empty, and every existing row gets its `lead_id` on that same run.
+If you connected your Sheet before these columns existed, add the header `mx_status` to K1 yourself — the pipeline writes to K regardless, but the column won't have a label until you add it. Headers L1:X1 are filled in automatically the next pipeline run, if empty, and every existing row gets its `lead_id` on that same run.
 
 Three safeguards run on every pass:
 
 - **No duplicates.** If two rows are the same company (same website, ignoring `www.`, `https://` and a trailing `/`) or share the same TO address, only one goes on: the one further along, or the higher one if they are level. The other shows `duplicate of row N` in `last_error` until you delete one of them. A company that already has a draft is never drafted again.
 - **No drafts to addresses that were checked and failed.** If ZeroBounce, Hunter or Clay marked every address on a lead undeliverable, the lead stops and says so; put a working address in column D. If only some are bad, the draft goes to a good one as before. "Risky" never blocks.
 - **Sorting is safe.** You can sort the Sheet or delete rows while a run is in progress; results are saved to the lead's own row, found by `lead_id`. If its row was deleted, nothing is saved for it.
+
+### Personal emails
+
+A lead with anything in S:X is a **personal lead** (rules in `src/lib/personal-email.ts`). Its first email is taken from S and T, never from a template, and it takes no part in the A/B test. It stops with a reason in `last_error` if the address (D), subject or text is missing, a placeholder is left in, or the fact check is missing or more than 7 days old when the draft is made. All other leads use the templates as before.
 
 ### Follow-ups
 
