@@ -13,7 +13,7 @@ import { confirmedAddress, refused } from "./mailbox-check";
 import { parseStore, undeliverableSet } from "./verification-store";
 import { errorMessage } from "./error";
 import {
-  addressOnly, approvalFor, bounces, companyDomain, draftProblem, FOLLOW_UP_AFTER_WORKING_DAYS, followUpReady, LEAVE_FRESH_DRAFT_MINUTES, MAX_FIRST_EMAILS_PER_DAY,
+  addressOnly, approvalFor, bounces, companyDomain, draftDiffersFromSheet, draftProblem, FOLLOW_UP_AFTER_WORKING_DAYS, followUpReady, LEAVE_FRESH_DRAFT_MINUTES, MAX_FIRST_EMAILS_PER_DAY,
   MAX_FOLLOW_UPS_PER_DAY, romeTime, slotFor, workingDaysSince,
 } from "./sending-rules";
 
@@ -43,6 +43,13 @@ export async function settleUnknown(): Promise<void> {
 }
 
 class Stop extends Error {}
+
+// Emails with this person, or with anybody at the same company. Spam and Trash count too.
+export async function earlierContact(auth: Parameters<typeof countMessages>[0], email: string) {
+  const who = companyDomain(email) ?? email.trim().toLowerCase();
+  const [sent, received, scheduled] = await Promise.all([`in:sent to:${who}`, `from:${who}`, `in:scheduled to:${who}`].map((q) => countMessages(auth, q)));
+  return { searchedFor: who, sent, received, scheduled };
+}
 
 // Every run leaves a line for the dashboard, also when Google or the Sheet did not answer.
 export async function runSending(now: Date = new Date()): Promise<SendingSummary> {
@@ -174,15 +181,15 @@ async function sendApproved(now: Date): Promise<SendingSummary> {
         if ((await sentToday("first")) >= MAX_FIRST_EMAILS_PER_DAY) { summary.notSent.push(`${lead.companyName}: today's limit is reached`); return; }
         const draft = lead.gmailDraftId.trim() ? await getDraft(auth, lead.gmailDraftId.trim()) : null;
         if (!draft) { await refuse(lead, "the draft is not in Gmail any more (deleted or already sent)"); return; }
-        const wrong = draftProblem(draft, email);
+        const wrong = draftProblem(draft, email) ?? draftDiffersFromSheet(draft, lead);
         if (wrong) { await refuse(lead, wrong); return; }
         if (now.getTime() - draft.changedAt < LEAVE_FRESH_DRAFT_MINUTES * 60_000) {
           if (slot === "morning") { summary.notSent.push(`${lead.companyName}: the draft was changed a moment ago, next try this afternoon`); return; }
           await refuse(lead, "the draft was changed a moment ago"); return;
         }
-        const who = domain ?? email;
         const [before] = await query("SELECT 1 FROM sent_emails WHERE email = $1 OR ($2 <> '' AND email LIKE '%@' || $2) LIMIT 1", [email, domain ?? ""]);
-        if (before || (await countMessages(auth, `in:sent to:${who}`)) > 0 || (await countMessages(auth, `from:${who}`)) > 0 || (await countMessages(auth, `in:scheduled to:${who}`)) > 0) {
+        const contact = await earlierContact(auth, email);
+        if (before || contact.sent > 0 || contact.received > 0 || contact.scheduled > 0) {
           await refuse(lead, "there is already an email with this person or company"); return;
         }
         await send(lead, "first", draft.id, draft.threadId);

@@ -85,6 +85,24 @@ export function draftProblem(draft: DraftToCheck, email: string): string | null 
   return null;
 }
 
+// The Gmail draft and the Sheet must say the same. If one was corrected and the other not, one of the
+// two is out of date, and the app can't know which.
+export function draftDiffersFromSheet(
+  draft: { subject: string; bodyPlainText: string },
+  lead: { greetingName: string; personalSubject: string; personalLine: string; personalQuestion: string }
+): string | null {
+  // Gmail wraps lines and may swap straight and curly quotes when a draft is edited.
+  const same = (v: string) => v.normalize("NFKC").replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\s+/g, " ").trim();
+  const body = same(draft.bodyPlainText);
+  const wrong = [
+    same(draft.subject) !== same(lead.personalSubject) && "subject (S)",
+    !body.startsWith(`Hi ${same(lead.greetingName)},`) && "first name (G)",
+    !body.includes(same(lead.personalLine)) && "personal line (T)",
+    !body.includes(same(lead.personalQuestion)) && "question (U)",
+  ].filter(Boolean);
+  return wrong.length ? `the Gmail draft and the Sheet are different: ${wrong.join(", ")}` : null;
+}
+
 export type Notice = { threadId: string; subject: string; snippet: string; failedRecipient: string; at: number };
 
 // A real delivery failure for one of our emails. "Delay" notices only mean that Gmail keeps trying.
