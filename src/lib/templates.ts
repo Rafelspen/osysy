@@ -1,4 +1,5 @@
 import { query } from "./db";
+import { fillPersonalParts, type PersonalFields } from "./personal-email";
 
 export type Template = {
   id: number;
@@ -122,12 +123,13 @@ export async function createTemplateVersion(input: {
 export function renderTemplate(
   template: Pick<Template, "subject" | "body_html">,
   companyName: string,
-  greetingName: string
+  greetingName: string,
+  personal?: PersonalFields
 ) {
   const apply = (text: string) =>
     text.split("[company_name]").join(companyName).split("[greeting_name]").join(greetingName);
   return {
     subject: apply(template.subject),
-    bodyHtml: apply(template.body_html),
+    bodyHtml: apply(fillPersonalParts(template.body_html, personal)),
   };
 }

@@ -25,7 +25,8 @@ export type DetailLead = VLead & {
   followup3DraftId: string;
   abVariant?: string;
   personalSubject?: string;
-  personalEmail?: string;
+  personalLine?: string;
+  personalQuestion?: string;
   factCheck?: string;
 };
 
@@ -421,13 +422,14 @@ export function LeadDetailsDialog(props: {
               <dt className="text-xs text-slate-500">Greeting name</dt>
               <dd className="break-words text-slate-800">{lead.greetingName?.trim() || "—"}</dd>
             </div>
-            {lead.personalEmail?.trim() && (
+            {lead.personalLine?.trim() && (
               <div className="sm:col-span-2">
-                <dt className="text-xs text-slate-500">Personal email{lead.factCheck?.trim() ? "" : " (not fact-checked)"}</dt>
+                <dt className="text-xs text-slate-500">Personal parts of the first email{lead.factCheck?.trim() ? "" : " (not fact-checked)"}</dt>
                 <dd className="whitespace-pre-wrap break-words text-slate-800">
                   <strong>{lead.personalSubject?.trim()}</strong>
                   {"\n"}
-                  {lead.personalEmail.trim()}
+                  {lead.personalLine.trim()}
+                  {`\n\n${lead.personalQuestion?.trim() ?? ""}`}
                   {lead.factCheck?.trim() ? `\n\n${lead.factCheck.trim()}` : ""}
                 </dd>
               </div>

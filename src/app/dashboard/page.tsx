@@ -36,7 +36,8 @@ type Lead = {
   followup3DraftId: string;
   abVariant?: string;
   personalSubject?: string;
-  personalEmail?: string;
+  personalLine?: string;
+  personalQuestion?: string;
   factCheck?: string;
 };
 

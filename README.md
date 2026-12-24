@@ -231,7 +231,7 @@ risk than anything in the email body.
 
 ## 8. Sheet contract
 
-Columns A–X, header row required, exact order:
+Columns A–Y, header row required, exact order:
 
 | Col | Field | Filled by |
 |---|---|---|
@@ -255,11 +255,12 @@ Columns A–X, header row required, exact order:
 | Q | ab_variant | Pipeline (VERIFIED) — `""` / `A` / `B`, an optional A/B test's assignment (section 14) |
 | R | lead_id | Pipeline — a permanent id given to every lead on the first run (or by `/add-lead`). Don't edit it. It is how a run finds a lead's row again if you sort the Sheet or delete a row while it is running |
 | S | personal_subject | Claude (weekly task) or you — the subject written for this one founder |
-| T | personal_email | Claude or you — the whole first email as plain text, greeting and name included |
-| U, V, W | personal_followup_1, _2, _3 | Optional — a follow-up written for this founder. Empty = the template is used |
-| X | fact_check | `Checked 28 December 2026. Source: https://...` — required for a personal email |
+| T | personal_line | Claude or you — the paragraph about this founder's news; replaces `[personal_line]` in the template |
+| U | personal_question | Claude or you — the closing question; replaces `[personal_question]` |
+| V, W, X | personal_followup_1, _2, _3 | Optional — a follow-up written for this founder. Empty = the template is used |
+| Y | fact_check | `Checked 28 December 2026. Source: https://...` — required for a personal email |
 
-If you connected your Sheet before these columns existed, add the header `mx_status` to K1 yourself — the pipeline writes to K regardless, but the column won't have a label until you add it. Headers L1:X1 are filled in automatically the next pipeline run, if empty, and every existing row gets its `lead_id` on that same run.
+If you connected your Sheet before these columns existed, add the header `mx_status` to K1 yourself — the pipeline writes to K regardless, but the column won't have a label until you add it. Headers L1:Y1 are filled in automatically the next pipeline run, if empty, and every existing row gets its `lead_id` on that same run.
 
 Three safeguards run on every pass:
 
@@ -269,7 +270,7 @@ Three safeguards run on every pass:
 
 ### Personal emails
 
-A lead with anything in S:X is a **personal lead** (rules in `src/lib/personal-email.ts`). Its first email is taken from S and T, never from a template, and it takes no part in the A/B test. It stops with a reason in `last_error` if the address (D), subject or text is missing, a placeholder is left in, or the fact check is missing or more than 7 days old when the draft is made. All other leads use the templates as before.
+A lead with anything in S:Y is a **personal lead** (rules in `src/lib/personal-email.ts`). Its first email is Variant A of the First outreach template with its own subject, `[personal_line]` and `[personal_question]` filled in, and it takes no part in the A/B test. It stops with a reason in `last_error` if the address (D), subject, line or question is missing, a placeholder is left in, or the fact check is missing or more than 7 days old when the draft is made. For all other leads those two places get a general sentence and question.
 
 ### Follow-ups
 

@@ -1,9 +1,19 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { fillPersonalParts, type PersonalFields } from "@/lib/personal-email";
 
 const SAMPLE_COMPANY = "Acme Robotics";
-const SAMPLE_GREETING = "Acme Robotics";
+const SAMPLE_GREETING = "Anna";
+const SAMPLE_PERSONAL: PersonalFields = {
+  personalSubject: "sample",
+  personalLine: "(Personal line: this founder's own news, written and fact-checked by Claude.)",
+  personalQuestion: "(Personal question: one open question that fits this company.)",
+  personalFollowup1: "",
+  personalFollowup2: "",
+  personalFollowup3: "",
+  factCheck: "",
+};
 
 function render(text: string) {
   return text.split("[company_name]").join(SAMPLE_COMPANY).split("[greeting_name]").join(SAMPLE_GREETING);
@@ -39,7 +49,7 @@ export default function TemplateEditor({
   const [message, setMessage] = useState<string | null>(null);
 
   const previewSubject = useMemo(() => render(subject), [subject]);
-  const previewBody = useMemo(() => render(bodyHtml), [bodyHtml]);
+  const previewBody = useMemo(() => render(fillPersonalParts(bodyHtml, SAMPLE_PERSONAL)), [bodyHtml]);
 
   async function handleSave() {
     setSaving(true);
@@ -95,7 +105,7 @@ export default function TemplateEditor({
             <label className="mb-1 block text-sm font-medium text-slate-700">
               Body{" "}
               <span className="font-normal text-slate-400">
-                (use [company_name], [greeting_name], and &lt;br&gt;&lt;br&gt; for paragraph breaks)
+                (use [company_name], [greeting_name], [personal_line], [personal_question], and &lt;br&gt;&lt;br&gt; for paragraph breaks)
               </span>
             </label>
             <textarea
