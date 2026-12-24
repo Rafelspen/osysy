@@ -175,6 +175,11 @@ to trigger a tick manually instead of waiting on the scheduler.
    **Run pipeline now** button does one step for every waiting lead, and **Run until done** repeats it
    automatically until every lead is `DRAFTED` (it stops on its own if leads get stuck, and has a Stop button).
    And `/api/health` shows `cron_looks_alive` so you can see whether automatic runs are really happening.
+   **Monday's automatic run (free, works on Hobby).** `vercel.json` calls `/api/pipeline/weekly` every Monday in
+   the 11:00 and the 13:00 UTC hour (12:00 and 14:00 in Rome in winter, one hour later in summer). Hobby may start
+   it at any minute of that hour. It only handles **personal, fact-checked leads** (columns S:Y), takes each one all
+   the way to its Gmail draft, and never sends. The second run finds nothing to do unless the first was missed.
+   It needs the `CRON_SECRET` variable. The dashboard buttons keep working as before.
 5. First-time connect happens the same way as local dev: visit `/connect` on the deployed
    URL, connect Gmail, connect the Sheet.
 

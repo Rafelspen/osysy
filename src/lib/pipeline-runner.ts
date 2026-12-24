@@ -6,11 +6,21 @@ import { assignLeadIds, ensureHeaders, findRowByLeadId, readLeadRows, rowsNeedin
 import { advanceLead, type StageResult } from "./pipeline";
 import { findDuplicateOf } from "./duplicates";
 import { errorMessage } from "./error";
+import { isPersonalLead } from "./personal-email";
 
 const LEADS_PER_TICK = 10;
 // The route is killed at 60s and one website search can take 15s, so no new lead is
 // started after this. The rest are picked up by the next run.
 const START_NEW_LEADS_FOR_MS = 35_000;
+// SOURCED -> DRAFTED is 5 steps; one spare for a draft that has to be corrected once.
+const MAX_STEPS_PER_LEAD = 6;
+
+export type RunOptions = {
+  // The Monday run (/api/pipeline/weekly), started by a timer with nobody watching. It only
+  // touches personal, fact-checked leads, and takes each one all the way to its draft before
+  // it starts the next, so a run that is cut short never leaves a draft half finished.
+  automatic?: boolean;
+};
 
 // Only the fields that differ from what the Sheet already holds.
 function changedFields(lead: LeadRow, updates: StageResult["updates"]): StageResult["updates"] {
@@ -30,7 +40,7 @@ export type TickSummary = {
   errors: string[];
 };
 
-export async function runPipelineTick(): Promise<TickSummary> {
+export async function runPipelineTick(options: RunOptions = {}): Promise<TickSummary> {
   const runId = randomUUID();
   const startedAt = Date.now();
 
@@ -78,8 +88,31 @@ export async function runPipelineTick(): Promise<TickSummary> {
       await updateLeadRow(auth, sheetId, row, changes);
     }
 
+    // Automatic runs only: step after step until the lead has its draft or stops with a reason.
+    async function finishLead(lead: LeadRow): Promise<void> {
+      const label = `Row ${lead.rowNumber} (${lead.companyName || lead.websiteUrl})`;
+      let problem = "";
+      try {
+        for (let step = 0; step < MAX_STEPS_PER_LEAD && lead.stage.trim().toUpperCase() !== "DRAFTED"; step++) {
+          const duplicate = findDuplicateOf(lead, leads);
+          const { updates } = duplicate ? { updates: { lastError: duplicate } as StageResult["updates"] } : await advanceLead(auth, lead);
+          const changes = changedFields(lead, updates);
+          if (Object.keys(changes).length > 0) await save(lead, changes);
+          problem = updates.lastError ?? "";
+          const moved = updates.stage !== undefined && updates.stage !== lead.stage;
+          Object.assign(lead, changes);
+          if (!moved) break;
+        }
+      } catch (err: any) {
+        problem = errorMessage(err);
+        if (problem !== lead.lastError) await save(lead, { lastError: problem }).catch(() => {});
+      }
+      leadsProcessed += 1;
+      if (problem) errors.push(`${label}: ${problem}`);
+    }
+
     const pending = leads
-      .filter((l) => l.stage.trim().toUpperCase() !== "DRAFTED")
+      .filter((l) => l.stage.trim().toUpperCase() !== "DRAFTED" && (!options.automatic || isPersonalLead(l)))
       .sort((a, b) => Number(hasError(a)) - Number(hasError(b)));
 
     // Only leads with something new to save use up a slot, so stuck ones (same error
@@ -87,6 +120,10 @@ export async function runPipelineTick(): Promise<TickSummary> {
     let slotsUsed = 0;
     for (const lead of pending) {
       if (slotsUsed >= LEADS_PER_TICK || Date.now() - startedAt >= START_NEW_LEADS_FOR_MS) break;
+      if (options.automatic) {
+        await finishLead(lead);
+        continue;
+      }
       try {
         const duplicate = findDuplicateOf(lead, leads);
         const result = duplicate ? { rowNumber: lead.rowNumber, updates: { lastError: duplicate } } : await advanceLead(auth, lead);

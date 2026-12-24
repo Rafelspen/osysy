@@ -285,6 +285,15 @@ async function advanceQA(auth: OAuth2Client, lead: LeadRow): Promise<StageResult
     };
   }
 
+  // For a founder's personal email, a missing draft means it was sent or deleted by hand.
+  // Making it again could write to the same person twice, so this lead is finished.
+  if (!draft && isPersonalLead(lead)) {
+    return {
+      rowNumber: lead.rowNumber,
+      updates: { stage: "DRAFTED", lastError: withCarriedWarning(lead, "the draft is no longer in Gmail (sent or deleted), so no new one was made") },
+    };
+  }
+
   if (!draft) {
     return {
       rowNumber: lead.rowNumber,
