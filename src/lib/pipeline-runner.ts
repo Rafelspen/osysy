@@ -7,6 +7,7 @@ import { advanceLead, type StageResult } from "./pipeline";
 import { findDuplicateOf } from "./duplicates";
 import { errorMessage } from "./error";
 import { isPersonalLead } from "./personal-email";
+import { deleteDraft } from "./gmail";
 
 const LEADS_PER_TICK = 10;
 // The route is killed at 60s and one website search can take 15s, so no new lead is
@@ -16,6 +17,9 @@ const START_NEW_LEADS_FOR_MS = 35_000;
 const START_NEW_LEADS_AUTOMATIC_MS = 25_000;
 // SOURCED -> DRAFTED is 5 steps; one spare for a draft that has to be corrected once.
 const MAX_STEPS_PER_LEAD = 6;
+
+const SAVE_ATTEMPTS = 3;
+const SAVE_RETRY_MS = 700;
 
 export type RunOptions = {
   // The Monday run (/api/pipeline/weekly), started by a timer with nobody watching. It only
@@ -81,13 +85,30 @@ export async function runPipelineTick(options: RunOptions = {}): Promise<TickSum
     }
 
     const sheetId = account.sheet_id;
-    async function save(lead: LeadRow, changes: StageResult["updates"]): Promise<void> {
+    async function saveOnce(lead: LeadRow, changes: StageResult["updates"]): Promise<void> {
       const row = lead.leadId.trim() ? await findRowByLeadId(auth, sheetId, lead.leadId.trim()) : lead.rowNumber;
       if (row === null) {
         errors.push(`Row ${lead.rowNumber} (${lead.companyName || lead.websiteUrl}): row was removed during the run, nothing saved`);
         return;
       }
       await updateLeadRow(auth, sheetId, row, changes);
+    }
+
+    // A new draft whose id never reaches the Sheet would be made a second time by the next run.
+    // So a failed save is tried again, and if it still fails that new draft is taken back.
+    async function save(lead: LeadRow, changes: StageResult["updates"]): Promise<void> {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          return await saveOnce(lead, changes);
+        } catch (err) {
+          if (attempt < SAVE_ATTEMPTS) {
+            await new Promise((resolve) => setTimeout(resolve, SAVE_RETRY_MS * attempt));
+            continue;
+          }
+          if (changes.gmailDraftId && !lead.gmailDraftId.trim()) await deleteDraft(auth, changes.gmailDraftId).catch(() => {});
+          throw err;
+        }
+      }
     }
 
     // Automatic runs only: step after step until the lead has its draft or stops with a reason.

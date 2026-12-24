@@ -57,8 +57,13 @@ function leftoverPlaceholder(value: string): boolean {
 }
 
 // Why this personal lead may not be drafted, or null when it may.
-export function firstEmailProblem(lead: PersonalFields & { officialEmail: string }, now: Date = new Date()): string | null {
+export function firstEmailProblem(
+  lead: PersonalFields & { officialEmail: string; secondaryEmail?: string; anotherEmail?: string; greetingName?: string },
+  now: Date = new Date()
+): string | null {
   if (!text(lead.officialEmail)) return "personal email has no TO address — put the founder's address in column D";
+  if (lead.greetingName !== undefined && !text(lead.greetingName)) return "first name is missing (column G)";
+  if (text(lead.secondaryEmail) || text(lead.anotherEmail)) return "a personal email goes only to its founder — empty columns E and F";
   if (!text(lead.personalSubject)) return "personal subject is missing (column S)";
   if (!text(lead.personalLine)) return "personal line is missing (column T)";
   if (!text(lead.personalQuestion)) return "personal question is missing (column U)";

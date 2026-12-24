@@ -107,6 +107,11 @@ export async function updateDraft(
   return { threadId: res.data.message?.threadId ?? "" };
 }
 
+// Only for a draft this run has just made and could not record in the Sheet.
+export async function deleteDraft(auth: OAuth2Client, draftId: string): Promise<void> {
+  await gmailClient(auth).users.drafts.delete({ userId: "me", id: draftId });
+}
+
 export async function getConnectedEmail(auth: OAuth2Client): Promise<string | null> {
   const res = await gmailClient(auth).users.getProfile({ userId: "me" });
   return res.data.emailAddress ?? null;
